@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: "0 13 * * *"   # daily 13:00 UTC (~7am MT): ingest + cluster;
                            # Mondays also candidate dedupe + digest
+                           # (digest only if repo var DIGEST_ENABLED == 'true')
   workflow_dispatch:        # manual trigger from the Actions tab
     inputs:
       dedupe:
@@ -104,8 +105,14 @@ jobs:
           AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
       # Runs last: the digest reads the clean tables the steps above rebuild,
       # and it now covers both halves (state + governors, federal + congress).
-      - name: Send weekly capacity digest (Mondays, or manual opt-in)
-        if: (github.event_name == 'schedule' && steps.day.outputs.dow == '1') || (github.event_name == 'workflow_dispatch' && inputs.digest)
+      # The Monday send is gated on the repo variable DIGEST_ENABLED (Settings →
+      # Secrets and variables → Actions → Variables). Anything but 'true' —
+      # including unset — skips the scheduled send while the rest of the run
+      # keeps the website fresh. Pause email there; don't disable the workflow,
+      # which stops ingest too. A manual run with the digest box ticked still
+      # sends regardless of the variable.
+      - name: Send weekly capacity digest (Mondays if DIGEST_ENABLED, or manual opt-in)
+        if: (github.event_name == 'schedule' && steps.day.outputs.dow == '1' && vars.DIGEST_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.digest)
         run: python -m tracker.digest --days 7
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
