@@ -37,6 +37,16 @@ Dates are the date of the work, not of the write-up.
 
 ## Unreleased
 
+### Email can be paused without stopping the tracker — 2026-11-30
+
+The Monday digest send now also requires the repo variable `DIGEST_ENABLED`
+to be `true`. Turning email off used to mean disabling the whole workflow,
+which also stopped the daily ingest that feeds the website: it was disabled on
+2026-11-16 and the site went 15 days without new events until a local 16-day
+backfill on 2026-11-30. Pause or resume email from Settings → Secrets and
+variables → Actions → Variables instead. Unset counts as off. A manual run
+with the digest box ticked still sends.
+
 ### Six Senate sources are back after senate.gov added bot blocking — 2026-10-26
 
 - **senate.gov put Akamai in front of its sites, starting with the Oct 23 run.**
