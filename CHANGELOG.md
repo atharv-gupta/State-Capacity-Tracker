@@ -99,6 +99,9 @@ editions):
 - **State pages**: developments come first (left column); the four profile
   cards (basics, digital, procedure, civil service) are hidden on every state
   page via `SHOW_PROFILE_CARDS` until the profiles get a broad refresh.
+  The State Profiles button on the States page is hidden for the same reason
+  (route `/states/profiles` kept), leaving New Governors as the one button,
+  aligned with the side panel (merged follow-ups, 2026-12-09).
 - **`DIGEST_TO`** (repo variable, comma-separated) sends the weekly digest
   only to those addresses instead of the `Digest Recipients` table — used to
   restart the digest for Atharv and Kai only after it stopped in November.
