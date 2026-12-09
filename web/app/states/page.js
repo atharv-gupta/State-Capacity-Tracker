@@ -184,10 +184,9 @@ export default function Home() {
       <section className="pagelead">
         <h2 className="pagetitle">State Map</h2>
         <nav className="leadcta" aria-label="Other state views">
-          <Link href="/states/profiles" className="ctabtn">
-            State Profiles
-            <span className="ctaarrow" aria-hidden="true">→</span>
-          </Link>
+          {/* State Profiles hidden 2026-12-09 until the profiles get a broad
+              refresh (same reason the cards are hidden on state pages); the
+              /states/profiles route still works. */}
           <Link href="/governors" className="ctabtn">
             New Governors
             <span className="ctaarrow" aria-hidden="true">→</span>
