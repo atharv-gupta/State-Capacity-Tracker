@@ -110,12 +110,14 @@ h1 {
   letter-spacing: -0.02em;
 }
 
+/* One button since State Profiles was hidden (2026-12-09): it sits flush
+   right at the width of the 280px side panel below, so it lines up with the
+   Time window box. */
 .leadcta {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 8px;
-  flex: 1;
-  max-width: 380px;
+  width: 280px;
 }
 
 .ctabtn {
@@ -1695,7 +1697,7 @@ a.devheadline:hover {
   }
   .leadcta {
     grid-template-columns: 1fr;
-    max-width: none;
+    width: auto;
   }
   .mapcard svg {
     max-height: 36vh;
