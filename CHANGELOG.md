@@ -105,10 +105,17 @@ editions):
 - **`DIGEST_TO`** (repo variable, comma-separated) sends the weekly digest
   only to those addresses instead of the `Digest Recipients` table — used to
   restart the digest for Atharv and Kai only after it stopped in November.
-- Known, left for later: an article that recaps an earlier announcement can
-  still lead a state's entry (Alaska's acting Administration commissioner was
-  named Dec 6 and led the Dec 9 test). Fix: give the summarising call what was
-  already sent for that state.
+- **No repeats across days** (2026-12-09, after the first edition to Kai).
+  Outlets re-run old announcements inside new articles, and the ingest only
+  dedupes by URL, so the Dec 9 edition led Alaska with an acting commissioner
+  named Dec 6 and repeated Minnesota's Dec 8 commissioners, Georgia's Dec 6–8
+  reserves figure and Wyoming's attorney-general pick (first reported Nov 17).
+  The summary call now also gets what earlier runs ingested for that state in
+  the past 7 days (`already_reported`, up to 30 items), must list which of
+  today's items are actually new (`new_ids`), and the code drops any bullet or
+  line that cites only old items; a state with nothing new is quiet. Re-run on
+  the same day, the edition kept TN, WI, CO, RI and the genuinely new parts of
+  AK, MN and GA, and moved Wyoming to quiet.
 
 ### Email can be paused without stopping the tracker — 2026-11-30
 

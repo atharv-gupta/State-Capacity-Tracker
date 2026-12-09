@@ -54,28 +54,40 @@ governors for Recoding America's states team (they work on how the state runs
 itself: operations/COO and delivery, hiring and civil service, the state's own
 technology, red tape and permitting, performance management).
 
-You get today's items for ONE state; many repeat one announcement. Return:
+You get today's items for ONE state; many repeat one announcement. You may
+also get "already_reported": what earlier daily emails already covered for
+this state in the past week. News outlets keep re-running old announcements
+inside new articles (a cabinet round-up that re-lists last week's picks).
+Anything already_reported covers is NOT news today: never lead with it, never
+bullet it, never count it as a hire. Report only what is new: a new name, a
+new decision, a new number, a new statement. Return:
+- "new_ids": FIRST decide, item by item, which items carry something not
+  already_reported (a person named before is not new because a new article
+  names them again; a round-up of earlier picks is not new). List those ids.
+  Bullets, line and hires may draw ONLY on new_ids. If new_ids is empty,
+  lane is false, bullets [], line "", hires "".
 - "lane": true ONLY if a development today meets the 3-level of the LANE RULE
   below. Judge the developments yourself; the items' own ra_signal values are
   hints and are sometimes wrong. A chief of staff pick is never lane by itself.
 - "bullets": the 1-2 in-lane developments (only when lane is true; else []),
   each at most 20 words, concrete (names, titles, numbers), with the ids of
   the items it draws on.
+- "line_ids": the new_ids the line draws on.
 - "line": ONE sentence, at most 25 words, reporting the newest concrete
   development: what was announced, decided, named, said or released. Lead
   with the action ("Named...", "Ordered...", "Told legislators..."). Never a
   description of the governor, their biography, or a scheduled event
   restated as background. If the items hold nothing new (only background,
-  recaps, or logistics already known), return "" and the state is listed as
-  quiet.
-- "hires": if people were named today, ONE phrase of at most 20 words naming
+  recaps, logistics, or developments already_reported), return "" and the
+  state is listed as quiet.
+- "hires": if NEW people were named today (not in already_reported), ONE phrase of at most 20 words naming
   how many and the 2-3 roles that matter most, e.g. "Named 8, including chief
   of staff Safia Khan and general counsel Sam Clark". For one person, just
   name them: "Whitney Michael named chief of staff". Else "".
 Report only what the items say. A plan is a plan ("plans to", "will"); never
 put something that has not happened in the past tense. No "signals".
 """ + LANE_RULE + _COMMON + """
-Output ONLY JSON: {"lane": false, "bullets": [{"text": "", "ids": [0]}], "line": "", "hires": ""}"""
+Output ONLY JSON: {"new_ids": [0], "lane": false, "bullets": [{"text": "", "ids": [0]}], "line_ids": [0], "line": "", "hires": ""}"""
 
 
 # --------------------------------------------------------------------------- #
@@ -96,27 +108,66 @@ def load_from_airtable(hours, since=None):
     formula = f"IS_AFTER({{ingested_at}}, '{since}')"
     rows = [r["fields"] for r in base.table(DEVELOPMENTS_TABLE).all(formula=formula)]
     appts = [r["fields"] for r in base.table(APPOINTMENTS_TABLE).all(formula=formula)]
-    return load_governors(api), rows, appts
+    return load_governors(api), rows, appts, load_earlier(base, since)
+
+
+EARLIER_DAYS = 7      # how far back "already reported" looks
+EARLIER_CAP = 30      # per state, newest first: enough to cover a cabinet week
+
+
+def load_earlier(base, since):
+    """What earlier runs ingested for each state in the week before `since`.
+
+    The ingest never stores a URL twice, but outlets re-run old news in new
+    articles: on 2026-12-09 a Dec 8 cabinet round-up led Alaska's entry with an
+    acting commissioner named on Dec 6. The summary call gets these as
+    already_reported and is told not to repeat them. Ingested before `since`
+    is the right test, not the event date: it is what earlier emails had."""
+    start = (datetime.fromisoformat(since.replace("Z", "+00:00")) - timedelta(days=EARLIER_DAYS)
+             ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    formula = (f"AND(IS_AFTER({{ingested_at}}, '{start}'), "
+               f"NOT(IS_AFTER({{ingested_at}}, '{since}')))")
+    by_state = {}
+    for r in base.table(DEVELOPMENTS_TABLE).all(
+            formula=formula, fields=["state", "date", "headline", "summary", "people"]):
+        f = r["fields"]
+        by_state.setdefault(f.get("state"), []).append(f)
+    return {st: sorted(rs, key=lambda f: f.get("date") or "", reverse=True)[:EARLIER_CAP]
+            for st, rs in by_state.items()}
 
 
 # --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
 
-def summarize_state(client, state, rows):
+def summarize_state(client, state, rows, earlier=()):
     items = [{"id": i, "ra_signal": r.get("ra_signal"), "category": r.get("category"),
               "headline": r.get("headline"), "summary": r.get("summary"),
               "people": r.get("people", "")} for i, r in enumerate(rows)]
+    # already_reported goes first so it is read before today's items.
+    payload = {"state": POSTAL_TO_NAME.get(state, state)}
+    if earlier:
+        payload["already_reported"] = [
+            {"date": e.get("date"), "headline": e.get("headline"),
+             "people": e.get("people", "")} for e in earlier]
+    payload["items"] = items
     resp = client.messages.create(
         model=MODEL, max_tokens=1500,
         system=[{"type": "text", "text": STATE_PROMPT, "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": json.dumps(
-            {"state": POSTAL_TO_NAME.get(state, state), "items": items})}])
+        messages=[{"role": "user", "content": json.dumps(payload)}])
     d = parse_json_response(resp.content[0].text)
+    # Enforced here, not just asked for: a bullet or line citing only items the
+    # model itself judged already reported is dropped. With no earlier items
+    # (first run, or a state's first week) everything counts as new.
+    new = {i for i in d.get("new_ids") or [] if isinstance(i, int)} if earlier else set(range(len(rows)))
+    if earlier and not new:
+        return {"lane": False, "bullets": [], "line": "", "hires": ""}
+    if earlier and d.get("line_ids") and not new & {i for i in d["line_ids"] if isinstance(i, int)}:
+        d["line"] = ""
     bullets = []
     for b in (d.get("bullets") or [])[:2] if d.get("lane") else []:
-        ids = [i for i in b.get("ids") or [] if isinstance(i, int) and 0 <= i < len(rows)]
-        if not (b.get("text") or "").strip():
+        ids = [i for i in b.get("ids") or [] if isinstance(i, int) and 0 <= i < len(rows) and i in new]
+        if not ids or not (b.get("text") or "").strip():
             continue
         # Transition-office source first: it is the primary record.
         r = sorted([rows[i] for i in ids] or rows, key=lambda r: r.get("origin") != "transition-site")[0]
@@ -186,7 +237,8 @@ def _role_rank(a):
     return 1
 
 
-def build(govs, rows, appts):
+def build(govs, rows, appts, earlier=None):
+    earlier = earlier or {}
     client = Anthropic(api_key=ANTHROPIC_API_KEY)
     by_state = {}
     for r in rows:
@@ -194,7 +246,7 @@ def build(govs, rows, appts):
     people = dedupe_people(appts)
     states = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        futs = {ex.submit(summarize_state, client, st, rs): st for st, rs in by_state.items()}
+        futs = {ex.submit(summarize_state, client, st, rs, earlier.get(st, ())): st for st, rs in by_state.items()}
         for f in concurrent.futures.as_completed(futs):
             st = futs[f]
             try:
@@ -312,12 +364,12 @@ def main():
     args = ap.parse_args()
 
     today = date.today()
-    govs, rows, appts = load_from_airtable(args.hours, args.since)
+    govs, rows, appts, earlier = load_from_airtable(args.hours, args.since)
     min_date = args.min_date or (today - timedelta(days=1)).isoformat()
     rows = [r for r in rows if (r.get("date") or "") >= min_date]
     appts = [a for a in appts if (a.get("announced") or "") >= min_date]
     print(f"{len(rows)} developments, {len(appts)} people across {len({r['state'] for r in rows})} states")
-    d = build(govs, rows, appts)
+    d = build(govs, rows, appts, earlier)
     html, text = render_html(d, today), render_text(d, today)
     subject = (f"{args.subject_prefix}New governors, {today.strftime('%b %-d')}: "
                + (f"state capacity news in {', '.join(_name(s) for s in d['lane'])}" if d["lane"]
