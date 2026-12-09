@@ -80,7 +80,7 @@ const LENSES = [
 // Endpoints a destination tab needs that no counter reads. The Congress tab
 // renders from three tables, not one, so warming only the one behind its count
 // would leave two thirds of that page still waiting on the click.
-const EXTRA_WARM = ["/api/congress-hearings", "/api/congress-bills"];
+const EXTRA_WARM = ["/api/congress-hearings", "/api/congress-bills", "/api/transitions", "/api/transition-people"];
 
 /** Count up to `value` once it is known. Instant when the reader prefers that. */
 function Counter({ value }) {

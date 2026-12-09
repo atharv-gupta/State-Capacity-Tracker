@@ -188,8 +188,8 @@ export default function Home() {
             State Profiles
             <span className="ctaarrow" aria-hidden="true">→</span>
           </Link>
-          <Link href="/candidates" className="ctabtn">
-            Governors &rsquo;26
+          <Link href="/governors" className="ctabtn">
+            New Governors
             <span className="ctaarrow" aria-hidden="true">→</span>
           </Link>
         </nav>
