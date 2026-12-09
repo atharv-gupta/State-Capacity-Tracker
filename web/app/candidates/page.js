@@ -349,7 +349,7 @@ export default function Candidates() {
       {/* No tab highlights this view any more — it is reached from the State Map
           page — so the page names itself. */}
       <div className="pagelead">
-        <h2 className="pagetitle">Governors &rsquo;26</h2>
+        <h2 className="pagetitle">2026 Election</h2>
       </div>
 
       {error ? <p className="error">Error: {error}</p> : null}

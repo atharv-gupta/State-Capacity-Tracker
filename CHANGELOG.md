@@ -37,6 +37,76 @@ Dates are the date of the work, not of the write-up.
 
 ## Unreleased
 
+### New Governors: a daily brief, a New Governors tab, candidates retired — 2026-12-08
+
+The races are over, so the governors side now follows the 18 new governors
+Recoding America is engaging (the Admin Engagement Tracker's list). New
+`tracker/transitions/`:
+
+- **`pipeline.py`** (daily): Google News on each governor-elect's name plus
+  "<State> governor-elect / transition", and each transition office's own
+  newsroom (RSS, or the news page's links). A cheap headline triage runs
+  before the full classify, because two governors-elect are sitting senators
+  and their day jobs fill the feed. Deliberately **no competency gate**: a
+  labor-commissioner pick matters to engagement even when it touches none of
+  the four. Writes `Transition Developments` (one row per article) and
+  `Transition Appointments` (one row per person, keyed on first initial +
+  surname, role chosen by majority across that run's articles so one garbled
+  article can't mislabel a chief of staff as a commissioner). Elected
+  officials, ceremonial roles and placeholder names are filtered in code.
+- **`LANE_RULE`** — one definition of "in Recoding America's lane"
+  (`ra_signal` 3), shared by the classifier, a `--rescore` pass and the
+  email. It scores the ROLE or the stated plan, never the appointee's résumé:
+  the first version promoted Klobuchar's chief of staff to "in our lane"
+  because the model read an operations focus into her background. All 543
+  stored rows were re-scored under it (47 up to 3, 13 down to 2).
+- **`brief.py`** — the daily email, layout "C" (chosen after comparing three
+  mockups): "In our lane" states get up to two bullets and a one-line "Team:"
+  summary linking to the state page; every other state gets one sentence; quiet
+  states one line. The lane is decided once per state per day by the
+  summarising call, not by the max of per-article scores. Goes to
+  `TRANSITIONS_TO`, not the weekly subscriber table.
+- **`.github/workflows/transitions.yml`**: its own 6am ET job, separate from
+  the hour-long tracker run that GitHub has been starting late. The email
+  carries exactly what that run's ingest wrote. Scheduled sends are off until
+  the repo variable `TRANSITIONS_EMAIL_ENABLED` is `true`.
+- **Roster**: `Gov Candidates` statuses flipped to `elected`/`defeated` from
+  the Nov 3 results (Abbott lost TX; Ford beat Lombardo in NV), and it gains
+  `track_transition`, `inauguration_date`, `transition_site`,
+  `transition_news_url`, `transition_feed`, `transition_query`.
+- **Web**: a **New Governors** tab at `/governors` (`/transitions`
+  redirects) — one compact tile per governor, headlines only. Each state page
+  gets a "New governor" section: governor's office open, cabinet and
+  transition team collapsed, five developments then "Show all". The 2026
+  Election view is unlinked (route kept).
+- **Retired**: the daily candidates ingest, the Monday candidate dedupe, and
+  the Governors '26 section of the weekly digest. `tracker/candidates/` stays,
+  because the transitions pipeline reuses its fetch helpers.
+
+Follow-ups before the first send (2026-12-08/09, from Atharv's review of test
+editions):
+
+- **The email is news only.** Georgia's COO pick (announced Nov 6) led an
+  edition as if new, and several state lines read like candidate profiles.
+  Causes and fixes: undated transition-site posts were stamped with the run's
+  date, so the real publish date is now read from the page and undated or old
+  site posts are dropped; content farms (wisevoter, newsbreak, msn "other"…)
+  are blocklisted; the classifier drops profiles, explainers, recaps and
+  opinion; `event_date` is the original announcement date; the brief shows only
+  items dated yesterday or later, and a state with nothing new goes to "Quiet".
+- **"In our lane" is now "State capacity"** in the email, the `/governors`
+  filter and the dot key. The underlying field is still `ra_signal`.
+- **State pages**: developments come first (left column); the four profile
+  cards (basics, digital, procedure, civil service) are hidden on every state
+  page via `SHOW_PROFILE_CARDS` until the profiles get a broad refresh.
+- **`DIGEST_TO`** (repo variable, comma-separated) sends the weekly digest
+  only to those addresses instead of the `Digest Recipients` table — used to
+  restart the digest for Atharv and Kai only after it stopped in November.
+- Known, left for later: an article that recaps an earlier announcement can
+  still lead a state's entry (Alaska's acting Administration commissioner was
+  named Dec 6 and led the Dec 9 test). Fix: give the summarising call what was
+  already sent for that state.
+
 ### Email can be paused without stopping the tracker — 2026-11-30
 
 The Monday digest send now also requires the repo variable `DIGEST_ENABLED`

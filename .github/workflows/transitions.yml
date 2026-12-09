@@ -1,0 +1,53 @@
+name: Governor transitions (daily)
+
+# Separate from the main "Tracker run" on purpose: that job runs ~an hour and
+# GitHub has been starting it hours late or skipping days, and a morning brief
+# cannot wait on it. This one is ~3 minutes.
+on:
+  schedule:
+    - cron: "0 11 * * *"   # 11:00 UTC = 6am ET
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Ingest lookback in days"
+        type: string
+        default: "2"
+      send:
+        description: "Send the email (ignores TRANSITIONS_EMAIL_ENABLED)"
+        type: boolean
+        default: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Mark the start of this run
+        id: start
+        run: echo "ts=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_OUTPUT"
+      - name: Ingest transition news and transition-office posts
+        run: python -m tracker.transitions.pipeline --days ${{ inputs.days || '2' }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AIRTABLE_TOKEN: ${{ secrets.AIRTABLE_TOKEN }}
+          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+      # Sends exactly what the step above wrote (rows ingested since this run
+      # started), so a late or doubled run can neither repeat nor drop items.
+      # Recipients live in the repo variable TRANSITIONS_TO (comma-separated);
+      # the scheduled send is off unless TRANSITIONS_EMAIL_ENABLED == 'true'.
+      - name: Send the daily transitions brief
+        if: (github.event_name == 'schedule' && vars.TRANSITIONS_EMAIL_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.send)
+        run: python -m tracker.transitions.brief --since "${{ steps.start.outputs.ts }}" --send
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AIRTABLE_TOKEN: ${{ secrets.AIRTABLE_TOKEN }}
+          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          DIGEST_FROM: ${{ secrets.DIGEST_FROM }}
+          DIGEST_REPLY_TO: ${{ secrets.DIGEST_REPLY_TO }}
+          UNSUBSCRIBE_MAILTO: ${{ secrets.UNSUBSCRIBE_MAILTO }}
+          TRANSITIONS_TO: ${{ vars.TRANSITIONS_TO }}

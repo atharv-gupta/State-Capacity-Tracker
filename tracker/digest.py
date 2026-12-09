@@ -4,11 +4,13 @@
 Runs after the dedupe steps each week and composes ONE email covering both
 halves of the tracker:
 
-    STATE      four competency sections (the original digest), then Governors '26
+    STATE      four competency sections (the original digest). The Governors '26
+               section was retired 2026-12-08 with the candidates scrape; new
+               governors get their own daily brief (tracker/transitions/brief.py).
     FEDERAL    the week's calendar, then Congress by competency,
                then agencies and the executive branch by competency
 
-Reads five clean tables — 'Events', 'Candidate Events', 'Congress Events',
+Reads four clean tables — 'Events', 'Congress Events',
 'Congress Hearings', 'Federal Events' — selects the most notable items in each,
 renders HTML + plain text, and sends via Resend.
 
@@ -56,15 +58,12 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
 DIGEST_FROM = os.environ.get("DIGEST_FROM", "onboarding@resend.dev")
 
 EVENTS_TABLE = "Events"
-CANDIDATE_EVENTS_TABLE = "Candidate Events"
-CANDIDATES_TABLE = "Gov Candidates"
 CONGRESS_EVENTS_TABLE = "Congress Events"
 CONGRESS_HEARINGS_TABLE = "Congress Hearings"
 CONGRESS_BILLS_TABLE = "Congress Bills"
 FEDERAL_EVENTS_TABLE = "Federal Events"
 
 TRACKER_URL = os.environ.get("TRACKER_URL", "https://state-tracker-e2i7.vercel.app/")
-CANDIDATES_URL = TRACKER_URL.rstrip("/") + "/candidates"
 RECIPIENTS_TABLE = "Digest Recipients"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -482,123 +481,6 @@ def load_bills(days: int, since: str | None) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- #
-# Governors '26 — its own selection rule (race competitiveness, not competency)
-# --------------------------------------------------------------------------- #
-
-def is_competitive(rating: str) -> bool:
-    r = (rating or "").strip()
-    return r == "Toss-up" or r.startswith("Lean")
-
-
-def load_roster() -> dict[tuple[str, str], dict]:
-    roster = {}
-    for f in read_table(CANDIDATES_TABLE):
-        key = ((f.get("state") or "").strip().upper(), (f.get("candidate") or "").strip())
-        roster[key] = {
-            "race_type": (f.get("race_type") or "").strip(),
-            "race_rating": (f.get("race_rating") or "").strip(),
-            "party": (f.get("party") or "").strip(),
-            "status": (f.get("status") or "").strip(),
-        }
-    return roster
-
-
-def load_candidate_devs(days: int, since: str | None) -> list[dict]:
-    """RA-relevant developments only (a competency was assigned)."""
-    cutoff = window_cutoff(days, since)
-    devs = []
-    for f in read_table(CANDIDATE_EVENTS_TABLE):
-        d = f.get("date", "")
-        if not in_window(d, cutoff) or not (f.get("competency") or []):
-            continue
-        devs.append({
-            "candidate": (f.get("candidate") or "").strip(),
-            "state": (f.get("state") or "").strip().upper(),
-            "date": d,
-            "date_epoch": date_epoch(d),
-            "relevance": as_int(f.get("relevance")),
-            "competency": f.get("competency") or [],
-            "article_count": as_int(f.get("article_count"), 1),
-            "short_title": (f.get("short_title") or "").strip(),
-            "headline": (f.get("headline") or "").strip(),
-            "summary": (f.get("summary") or "").strip(),
-            "why_it_matters": (f.get("why_it_matters") or "").strip(),
-            "source_outlets": commas_of(f.get("source_outlets")),
-            "source_urls": lines_of(f.get("source_urls")),
-        })
-    return devs
-
-
-def dev_sources(d: dict) -> tuple[list[tuple[str, str]], list[str]]:
-    """Candidate developments come from Google News, which yields long redirect
-    URLs. Prefer real publisher links; if there are none, collapse every Google
-    News URL to a single labelled link and list the publications alongside."""
-    urls, outlets = d["source_urls"], d["source_outlets"]
-    paired = [(urls[i], outlets[i] if i < len(outlets) else "") for i in range(len(urls))]
-    non_gn = [(u, o) for (u, o) in paired if "news.google." not in u]
-    if non_gn:
-        return [(o or _domain(u), u) for (u, o) in non_gn][:3], []
-    if urls:
-        return [("Google News", urls[0])], outlets
-    return [], []
-
-
-GOVERNORS_CAP = SECTION_CAP
-
-
-def select_governors(devs: list[dict], roster: dict) -> tuple[list[dict], int]:
-    """The competitive races only, capped, most relevant first.
-
-    Previously this ran two tiers — open-seat OR competitive at relevance >= 2,
-    then everything else at relevance 3 — and printed up to thirteen items. In a
-    digest whose whole state section is four competencies, that made the 2026
-    races the longest thing in the email and buried the government activity the
-    tracker exists for.
-
-    So: Toss-up and Lean races only. A safe race is not news about the election
-    even when the candidate says something interesting, and an open seat in a
-    safe state is still a safe state — `race_type == "open"` no longer qualifies
-    on its own. Capped at GOVERNORS_CAP, with the overflow count returned so the
-    section can point at the tracker for the rest.
-
-    Defeated and withdrawn candidates are dropped: after a primary their platform
-    is no longer news, and post-primary the roster carries the losers on purpose.
-    """
-    picked = []
-    for d in devs:
-        r = roster.get((d["state"], d["candidate"]), {})
-        if r.get("status") in ("defeated", "withdrawn"):
-            continue
-        d["_rating"] = r.get("race_rating", "")
-        d["_party"] = r.get("party", "")
-        cand = d["candidate"] + (f" ({d['_party']})" if d["_party"] else "")
-        # State leads the headline instead of the meta line — same move as the
-        # state section above, so both halves of STATE scan the same way.
-        bits = [b for b in (cand, d["_rating"]) if b]
-        if d["article_count"] > 1:
-            bits.append(f"{d['article_count']} sources")
-        links, names = dev_sources(d)
-        summary = d["why_it_matters"] or first_sentences(d["summary"], 2)
-        if names:
-            summary = summary
-        # short_title or headline, the same fallback the congress and federal
-        # sections use. `headline` is a full sentence by contract — printing it
-        # as the card title is what made this section run twice as long per item
-        # as any other. Rows written before short_title existed still fall back.
-        gov_title = d["short_title"] or d["headline"]
-        if d["state"]:
-            gov_title = f"{d['state']}: {gov_title}"
-        d["item"] = item(gov_title, summary,
-                         " · ".join(bits), d["relevance"],
-                         links, d["date"])
-        d["item"]["outlet_note"] = outlet_summary(names)
-        if is_competitive(r.get("race_rating", "")) and d["relevance"] >= 2:
-            picked.append(d)
-    picked.sort(key=lambda d: (-d["relevance"], -d["article_count"], -d["date_epoch"]))
-    return picked[:GOVERNORS_CAP], max(0, len(picked) - GOVERNORS_CAP)
-
-
-# --------------------------------------------------------------------------- #
 # Selection
 # --------------------------------------------------------------------------- #
 
@@ -678,7 +560,6 @@ def build(days: int, since: str | None) -> dict:
         "state": {
             "by_comp": select_by_competency(
                 state_rows, dedupe=ONE_SECTION_PER_EVENT),
-            "governors": select_governors(load_candidate_devs(days, since), load_roster()),
             "total": len(state_rows),
         },
         "federal": {
@@ -1065,7 +946,6 @@ def h_brief(brief: dict) -> str:
 def render_html(d: dict, generated_on: date, window_days: int) -> str:
     state, fed = d["state"], d["federal"]
     n_state = sum(len(v) for v in state["by_comp"].values())
-    n_gov = len(state["governors"][0])
     n_cong = sum(len(v) for v in fed["congress_by_comp"].values())
     n_agency = sum(len(v) for v in fed["agency_by_comp"].values())
 
@@ -1095,7 +975,7 @@ def render_html(d: dict, generated_on: date, window_days: int) -> str:
                f'line-height:1.7;">'
                f'<strong style="color:{INK};">State</strong> — {n_state} '
                f'event{"" if n_state == 1 else "s"} across the four competencies'
-               f'{f", {n_gov} from the 2026 governors&rsquo; races" if n_gov else ""}<br>'
+               f'<br>'
                f'<strong style="color:{INK};">Federal</strong> — '
                f'{len(fed["upcoming"])} hearing{"" if len(fed["upcoming"]) == 1 else "s"} '
                f'coming up, {n_cong} from Congress, {n_agency} from the agencies'
@@ -1117,25 +997,8 @@ def render_html(d: dict, generated_on: date, window_days: int) -> str:
 
     # --- STATE
     out.append(h_banner("State", "What state governments did to their own capacity, "
-                                 "by competency &mdash; plus the 2026 races."))
+                                 "by competency."))
     out.append(h_by_competency(state["by_comp"], skip_empty=False))
-
-    govs, more_govs = state["governors"]
-    out.append(h_subhead("Governors ’26",
-                         "What candidates are saying and doing on state capacity, "
-                         "in the toss-up and lean races."))
-    if not govs:
-        out.append(h_empty("Nothing notable from the competitive 2026 races last week."))
-    else:
-        for dv in govs:
-            out.append(h_item(dv["item"], "#0ea5e9"))
-    # Always offered, not only on overflow: the section now shows a deliberately
-    # narrow slice, so the way to the rest should not appear and disappear.
-    tail = (f"{more_govs} more from the competitive races this week"
-            if more_govs else "All candidate developments")
-    out.append(f'<div style="font-family:{FONT};font-size:12px;margin:10px 0 4px;">'
-               f'<a href="{escape(CANDIDATES_URL)}" style="color:{LINK};'
-               f'text-decoration:none;font-weight:600;">{escape(tail)} &rarr;</a></div>')
 
     # --- FEDERAL
     out.append(h_banner("Federal", "Washington on itself: what Congress moved, and what "
@@ -1240,19 +1103,6 @@ def render_text(d: dict, generated_on: date, window_days: int) -> str:
               "What state governments did to their own capacity, by competency.", ""]
     lines += t_by_competency(state["by_comp"], skip_empty=False)
 
-    govs, more_govs = state["governors"]
-    lines += ["-- GOVERNORS '26 --",
-              "What candidates are saying and doing on state capacity, "
-              "in the toss-up and lean races.", ""]
-    if not govs:
-        lines += ["Nothing notable from the competitive 2026 races last week.", ""]
-    else:
-        for dv in govs:
-            lines += t_item(dv["item"])
-    tail = (f"{more_govs} more from the competitive races this week"
-            if more_govs else "All candidate developments")
-    lines += [f"{tail}: {CANDIDATES_URL}", ""]
-
     lines += ["=" * 62, "FEDERAL", "=" * 62,
               "Washington on itself: what Congress moved, and what the agencies issued.",
               ""]
@@ -1310,8 +1160,11 @@ def get_recipients(override: str | None) -> list[dict]:
     Returns dicts rather than bare strings because each recipient now gets their
     own message (see send_email) and so needs their own unsubscribe link.
     """
+    # --to, or the DIGEST_TO repo variable, replaces the table with a fixed
+    # comma-separated list (used 2026-12 to restart the digest for two people).
+    override = override or os.environ.get("DIGEST_TO", "")
     if override:
-        return [{"email": override, "name": ""}]
+        return [{"email": e.strip(), "name": ""} for e in override.split(",") if e.strip()]
 
     seen, out, skipped = set(), [], 0
     for f in read_table(RECIPIENTS_TABLE):
@@ -1413,13 +1266,6 @@ def print_dry_run(d: dict, cutoff: str, window_days: int) -> None:
             print(f"    {'●' * r['relevance']:<3} {r['item']['title'][:66]}")
         if not rows:
             print("    (nothing notable)")
-    govs, more_govs = state["governors"]
-    print(f"[Governors '26] {len(govs)} shown (competitive races only)"
-          + (f", {more_govs} more not shown" if more_govs else ""))
-    for dv in govs:
-        print(f"    {'●' * dv['relevance']:<3} "
-              f"{dv['candidate']:<20} {dv['_rating']:<9} {dv['item']['title'][:38]}")
-
     print("\n" + "=" * 60)
     print(f"FEDERAL  ({fed['total']} events in window)")
     print("=" * 60)
@@ -1455,7 +1301,7 @@ def main() -> None:
                          "sends; add --send to do both.")
     ap.add_argument("--send", action="store_true",
                     help="Send even when --html-out was given.")
-    ap.add_argument("--to", default=None, help="Override recipient (post-DNS only).")
+    ap.add_argument("--to", default=None, help="Comma-separated recipients instead of the table (default $DIGEST_TO).")
     ap.add_argument("--no-brief", action="store_true",
                     help="Leave out the generated 'week in brief' at the top.")
     args = ap.parse_args()
